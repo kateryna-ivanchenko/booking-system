@@ -1,22 +1,24 @@
 using booking_system.data;
 using booking_system.dto;
+using booking_system.extensions;
 using booking_system.models;
-using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace booking_system.controllers;
+
 [ApiController]
 [Route("api/[controller]")]
-public class CitiesController: ControllerBase
+public class CitiesController : ControllerBase
 {
     private readonly AppDbContext _context;
 
-    public CitiesController(AppDbContext _context)
+    public CitiesController(AppDbContext context)
     {
-        this._context = _context;
+        _context = context;
     }
-    
+
     [HttpGet]
     public async Task<ActionResult<PagedResultDto<CityResponseDto>>> GetCities(
         [FromQuery] string? search,
@@ -50,50 +52,62 @@ public class CitiesController: ControllerBase
             Items = items
         });
     }
-    
+
     [HttpGet("{id:int}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CityResponseDto>> GetCity(int id)
     {
         var city = await _context.Cities
+            .AsNoTracking()
             .Where(c => c.Id == id)
             .Select(c => new CityResponseDto
             {
                 Id = c.Id,
                 Name = c.Name,
-                Country = c.Country,
-                // PropertyCount = c.Properties.Count
+                Country = c.Country
             })
             .FirstOrDefaultAsync();
 
         if (city == null)
         {
-            return this.NotFound(new { message = $"City with ID {id} was not found." });
+            return NotFound(new { message = $"City with ID {id} was not found." });
         }
 
-        return this.Ok(city);
+        return Ok(city);
     }
-    
+
     [HttpPost]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<CityResponseDto>> CreateCity([FromBody] CreateCityDto dto)
     {
-        // Error Handling: Input validation
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
+        if (!User.IsAdmin())
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "Only admins can add cities." });
+
         if (dto == null || string.IsNullOrWhiteSpace(dto.Name) || string.IsNullOrWhiteSpace(dto.Country))
         {
-            return this.BadRequest(new { message = "City name and country are required." });
+            return BadRequest(new { message = "City name and country are required." });
         }
 
-        // Error Handling: Check for duplicate city in same country
+        var normalizedName = dto.Name.Trim().ToLower();
+        var normalizedCountry = dto.Country.Trim().ToLower();
+
         var exists = await _context.Cities
-            .AnyAsync(c => c.Name.ToLower() == dto.Name.ToLower() && 
-                           c.Country.ToLower() == dto.Country.ToLower());
+            .AnyAsync(c => c.Name.ToLower() == normalizedName &&
+                           c.Country.ToLower() == normalizedCountry);
         if (exists)
         {
-            return this.Conflict(new { message = $"A city named '{dto.Name}' in '{dto.Country}' already exists." });
+            return Conflict(new { message = $"A city named '{dto.Name.Trim()}' in '{dto.Country.Trim()}' already exists." });
         }
 
         var city = new City
@@ -113,20 +127,46 @@ public class CitiesController: ControllerBase
             PropertyCount = 0
         };
 
-        // Returns 201 Created with Location header pointing to GetCity
-        return this.CreatedAtAction(nameof(GetCity), new { id = city.Id }, response);
+        return CreatedAtAction(nameof(GetCity), new { id = city.Id }, response);
     }
-    
-    // 4. Update city (PUT)
+
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<CityResponseDto>> UpdateCity(int id, [FromBody] CreateCityDto dto)
     {
-        if (string.IsNullOrWhiteSpace(dto.Name) || string.IsNullOrWhiteSpace(dto.Country))
+        if (id <= 0)
+            return BadRequest(new { message = "City ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
+        if (!User.IsAdmin())
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "Only admins can update cities." });
+
+        if (dto == null || string.IsNullOrWhiteSpace(dto.Name) || string.IsNullOrWhiteSpace(dto.Country))
             return BadRequest(new { message = "Name and country are required." });
 
         var city = await _context.Cities.FindAsync(id);
         if (city == null)
             return NotFound(new { message = $"City with ID {id} was not found." });
+
+        var normalizedName = dto.Name.Trim().ToLower();
+        var normalizedCountry = dto.Country.Trim().ToLower();
+
+        var duplicate = await _context.Cities
+            .AnyAsync(c => c.Id != id &&
+                           c.Name.ToLower() == normalizedName &&
+                           c.Country.ToLower() == normalizedCountry);
+        if (duplicate)
+            return Conflict(new { message = $"A city named '{dto.Name.Trim()}' in '{dto.Country.Trim()}' already exists." });
 
         city.Name = dto.Name.Trim();
         city.Country = dto.Country.Trim();
@@ -134,16 +174,27 @@ public class CitiesController: ControllerBase
 
         return Ok(new CityResponseDto { Id = city.Id, Name = city.Name, Country = city.Country });
     }
-    
+
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeleteCity(int id)
     {
         if (id <= 0)
             return BadRequest(new { message = "City ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
+        if (!User.IsAdmin())
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "Only admins can delete cities." });
 
         var city = await _context.Cities.FindAsync(id);
         if (city == null)

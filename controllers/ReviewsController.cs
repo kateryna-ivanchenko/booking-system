@@ -1,6 +1,8 @@
 using booking_system.data;
 using booking_system.dto;
+using booking_system.extensions;
 using booking_system.models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -53,12 +55,18 @@ public class ReviewsController : ControllerBase
 
     // Leave a review for a completed stay (Guest -> Property)
     [HttpPost]
+    [Authorize]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ReviewResponseDto>> CreateReview([FromBody] CreateReviewDto dto)
     {
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
         if (dto.Rating < 1 || dto.Rating > 5)
         {
             return BadRequest(new { message = "Rating must be between 1 and 5." });
@@ -78,20 +86,20 @@ public class ReviewsController : ControllerBase
             return BadRequest(new { message = "Reviews can only be submitted for Completed stays." });
         }
 
-        var reviewer = await _context.Users.FindAsync(dto.ReviewerId);
+        var reviewer = await _context.Users.FindAsync(callerId.Value);
         if (reviewer == null)
         {
-            return BadRequest(new { message = $"User with ID {dto.ReviewerId} was not found." });
+            return BadRequest(new { message = $"User with ID {callerId.Value} was not found." });
         }
 
-        if (dto.ReviewerId != booking.GuestId)
+        if (callerId.Value != booking.GuestId)
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "Only the guest who completed this booking can review the property." });
         }
 
         var alreadyReviewed = await _context.Reviews.AnyAsync(r =>
-            r.BookingId == dto.BookingId && r.ReviewerId == dto.ReviewerId);
+            r.BookingId == dto.BookingId && r.ReviewerId == callerId.Value);
 
         if (alreadyReviewed)
         {
@@ -101,7 +109,7 @@ public class ReviewsController : ControllerBase
         var review = new Review
         {
             BookingId = dto.BookingId,
-            ReviewerId = dto.ReviewerId,
+            ReviewerId = callerId.Value,
             PropertyId = booking.PropertyId,
             Rating = dto.Rating,
             Comment = dto.Comment.Trim()
@@ -128,13 +136,24 @@ public class ReviewsController : ControllerBase
 
     // Admin: Moderate / remove inappropriate review
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteReview(int id)
     {
         if (id <= 0)
             return BadRequest(new { message = "Review ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
+        if (!User.IsAdmin())
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "Only admins can delete reviews." });
 
         var review = await _context.Reviews.FindAsync(id);
         if (review == null)
@@ -177,14 +196,20 @@ public class ReviewsController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReviewResponseDto>> UpdateReview(int id, [FromBody] CreateReviewDto dto)
     {
         if (id <= 0)
             return BadRequest(new { message = "Review ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
 
         if (dto.Rating < 1 || dto.Rating > 5)
             return BadRequest(new { message = "Rating must be between 1 and 5." });
@@ -197,7 +222,7 @@ public class ReviewsController : ControllerBase
         if (review == null)
             return NotFound(new { message = $"Review {id} was not found." });
 
-        if (review.ReviewerId != dto.ReviewerId)
+        if (!User.IsAdmin() && review.ReviewerId != callerId.Value)
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "Only the original reviewer can edit this review." });
 

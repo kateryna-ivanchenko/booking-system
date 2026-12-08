@@ -7,9 +7,6 @@ public class CreateReviewDto
     [Range(1, int.MaxValue, ErrorMessage = "BookingId must be a valid positive ID.")]
     public required int BookingId { get; set; }
 
-    [Range(1, int.MaxValue, ErrorMessage = "ReviewerId must be a valid positive ID.")]
-    public required int ReviewerId { get; set; }
-
     [Range(1, 5, ErrorMessage = "Rating must be between 1 and 5.")]
     public required int Rating { get; set; }
 

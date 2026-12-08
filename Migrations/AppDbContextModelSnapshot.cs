@@ -183,7 +183,7 @@ namespace booking_system.Migrations
                             Id = 1,
                             Address = "Pilies g. 14",
                             CityId = 1,
-                            CreatedAt = new DateTime(2026, 12, 3, 17, 56, 13, 50, DateTimeKind.Utc).AddTicks(6690),
+                            CreatedAt = new DateTime(2026, 12, 5, 12, 14, 57, 243, DateTimeKind.Utc).AddTicks(3060),
                             Description = "Bright apartment near Vilnius Cathedral Square with fast Wi-Fi.",
                             IsApproved = true,
                             MaxGuests = 4,
@@ -196,7 +196,7 @@ namespace booking_system.Migrations
                             Id = 2,
                             Address = "Laisves al. 42",
                             CityId = 2,
-                            CreatedAt = new DateTime(2026, 12, 3, 17, 56, 13, 50, DateTimeKind.Utc).AddTicks(6700),
+                            CreatedAt = new DateTime(2026, 12, 5, 12, 14, 57, 243, DateTimeKind.Utc).AddTicks(3060),
                             Description = "Modern studio in central Kaunas within walking distance of cafes.",
                             IsApproved = true,
                             MaxGuests = 2,
@@ -209,7 +209,7 @@ namespace booking_system.Migrations
                             Id = 3,
                             Address = "H. Manto g. 28",
                             CityId = 3,
-                            CreatedAt = new DateTime(2026, 12, 3, 17, 56, 13, 50, DateTimeKind.Utc).AddTicks(6700),
+                            CreatedAt = new DateTime(2026, 12, 5, 12, 14, 57, 243, DateTimeKind.Utc).AddTicks(3060),
                             Description = "Cozy coastal flat in Klaipeda near the ferry terminal.",
                             IsApproved = false,
                             MaxGuests = 3,
@@ -284,6 +284,9 @@ namespace booking_system.Migrations
                     b.Property<bool>("IsConfirmedOwner")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsRefreshTokenRevoked")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
@@ -291,6 +294,12 @@ namespace booking_system.Migrations
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("RefreshToken")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("RefreshTokenExpiresAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Role")
                         .IsRequired()
@@ -310,8 +319,9 @@ namespace booking_system.Migrations
                             Id = 1,
                             Email = "admin@bookingsystem.local",
                             IsConfirmedOwner = false,
+                            IsRefreshTokenRevoked = false,
                             Name = "Admin",
-                            PasswordHash = "AQAAAAIAAYagAAAAEKw8m0V+9f7v8H0p5xR2nQ1zL4mJ6cT9vB3wY7kN2pS5dF8gH1jK4lM6nP8qR0t==",
+                            PasswordHash = "AQAAAAIAAYagAAAAEPs9AC4kIbl0PfngZGEL3IzcirYAmuMHDO2uIFi8ODdLY/WP5KLzS5SO0ixfhu5Z4w==",
                             Role = "Admin",
                             Surname = "System"
                         },
@@ -320,8 +330,9 @@ namespace booking_system.Migrations
                             Id = 2,
                             Email = "lukas.owner@bookingsystem.local",
                             IsConfirmedOwner = true,
+                            IsRefreshTokenRevoked = false,
                             Name = "Lukas",
-                            PasswordHash = "AQAAAAIAAYagAAAAEKw8m0V+9f7v8H0p5xR2nQ1zL4mJ6cT9vB3wY7kN2pS5dF8gH1jK4lM6nP8qR0t==",
+                            PasswordHash = "AQAAAAIAAYagAAAAEPs9AC4kIbl0PfngZGEL3IzcirYAmuMHDO2uIFi8ODdLY/WP5KLzS5SO0ixfhu5Z4w==",
                             Role = "Owner",
                             Surname = "Kazlauskas"
                         },
@@ -330,8 +341,9 @@ namespace booking_system.Migrations
                             Id = 3,
                             Email = "austeja.pending@bookingsystem.local",
                             IsConfirmedOwner = false,
+                            IsRefreshTokenRevoked = false,
                             Name = "Austeja",
-                            PasswordHash = "AQAAAAIAAYagAAAAEKw8m0V+9f7v8H0p5xR2nQ1zL4mJ6cT9vB3wY7kN2pS5dF8gH1jK4lM6nP8qR0t==",
+                            PasswordHash = "AQAAAAIAAYagAAAAEPs9AC4kIbl0PfngZGEL3IzcirYAmuMHDO2uIFi8ODdLY/WP5KLzS5SO0ixfhu5Z4w==",
                             Role = "Owner",
                             Surname = "Jankauskaite"
                         },
@@ -340,8 +352,9 @@ namespace booking_system.Migrations
                             Id = 4,
                             Email = "tomas.guest@bookingsystem.local",
                             IsConfirmedOwner = false,
+                            IsRefreshTokenRevoked = false,
                             Name = "Tomas",
-                            PasswordHash = "AQAAAAIAAYagAAAAEKw8m0V+9f7v8H0p5xR2nQ1zL4mJ6cT9vB3wY7kN2pS5dF8gH1jK4lM6nP8qR0t==",
+                            PasswordHash = "AQAAAAIAAYagAAAAEPs9AC4kIbl0PfngZGEL3IzcirYAmuMHDO2uIFi8ODdLY/WP5KLzS5SO0ixfhu5Z4w==",
                             Role = "Guest",
                             Surname = "Petrauskas"
                         });

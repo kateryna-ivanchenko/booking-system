@@ -21,9 +21,6 @@ public class CreatePropertyDto
 
     [Range(1, int.MaxValue, ErrorMessage = "CityId must be a valid positive ID.")]
     public required int CityId { get; set; }
-
-    [Range(1, int.MaxValue, ErrorMessage = "OwnerId must be a valid positive ID.")]
-    public required int OwnerId { get; set; }
 }
 
 public class UpdatePropertyDto
@@ -45,9 +42,6 @@ public class UpdatePropertyDto
 
     [Range(1, int.MaxValue, ErrorMessage = "CityId must be a valid positive ID.")]
     public required int CityId { get; set; }
-
-    [Range(1, int.MaxValue, ErrorMessage = "OwnerId must be a valid positive ID.")]
-    public required int OwnerId { get; set; }
 }
 
 public class PropertyResponseDto

@@ -9,4 +9,8 @@ public class User
     public string PasswordHash { get; set; } = string.Empty;
     public string Role { get; set; } = "Guest";
     public bool IsConfirmedOwner { get; set; } = false;
+
+    public string? RefreshToken { get; set; }
+    public DateTime? RefreshTokenExpiresAt { get; set; }
+    public bool IsRefreshTokenRevoked { get; set; } = false;
 }

@@ -44,7 +44,7 @@ public class AppDbContext : DbContext
 
         // 2. Users (Admin, Confirmed Owner, Unconfirmed Owner, Guest)
         // Static deterministic hash placeholder for HasData; real registrations use PasswordHasher<User>
-        const string seededPasswordHash = "AQAAAAIAAYagAAAAEKw8m0V+9f7v8H0p5xR2nQ1zL4mJ6cT9vB3wY7kN2pS5dF8gH1jK4lM6nP8qR0t==";
+        const string seededPasswordHash = "AQAAAAIAAYagAAAAEPs9AC4kIbl0PfngZGEL3IzcirYAmuMHDO2uIFi8ODdLY/WP5KLzS5SO0ixfhu5Z4w==";
 
         modelBuilder.Entity<User>().HasData(
             new User

@@ -1,6 +1,8 @@
 using booking_system.data;
 using booking_system.dto;
+using booking_system.extensions;
 using booking_system.models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +22,7 @@ public class UsersController : ControllerBase
 
     // Register a new user or owner account
     [HttpPost("register")]
+    [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -67,15 +70,26 @@ public class UsersController : ControllerBase
         return CreatedAtAction(nameof(GetUserProfile), new { id = user.Id }, response);
     }
 
-    // View user / property owner profile information
+    // View user / property owner profile information (self or Admin)
     [HttpGet("{id}")]
+    [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<UserResponseDto>> GetUserProfile(int id)
     {
         if (id <= 0)
             return BadRequest(new { message = "User ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
+        if (!User.IsAdmin() && callerId.Value != id)
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "You can only view your own profile unless you are an admin." });
 
         var user = await _context.Users.FindAsync(id);
         if (user == null)
@@ -96,13 +110,24 @@ public class UsersController : ControllerBase
 
     // Admin: Confirm property owner registration
     [HttpPatch("{id}/confirm-owner")]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ConfirmOwner(int id)
     {
         if (id <= 0)
             return BadRequest(new { message = "User ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
+        if (!User.IsAdmin())
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "Only admins can confirm property owners." });
 
         var user = await _context.Users.FindAsync(id);
         if (user == null)
@@ -122,15 +147,26 @@ public class UsersController : ControllerBase
     }
 
     // Admin: Remove user or property owner from the system
-    // Admin: Remove user or property owner from the system
+    // User (own account) or Admin (any account): Remove user from the system
     [HttpDelete("{id}")]
+    [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteUser(int id)
     {
         if (id <= 0)
             return BadRequest(new { message = "User ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
+        if (!User.IsAdmin() && callerId.Value != id)
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "You can only delete your own account unless you are an admin." });
 
         var user = await _context.Users.FindAsync(id);
         if (user == null)

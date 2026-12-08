@@ -7,9 +7,6 @@ public class CreateBookingDto
     [Range(1, int.MaxValue, ErrorMessage = "PropertyId must be a valid positive ID.")]
     public required int PropertyId { get; set; }
 
-    [Range(1, int.MaxValue, ErrorMessage = "GuestId must be a valid positive ID.")]
-    public required int GuestId { get; set; }
-
     public required DateTime CheckInDate { get; set; }
 
     public required DateTime CheckOutDate { get; set; }
@@ -20,9 +17,6 @@ public class CreateBookingDto
 
 public class UpdateBookingDto
 {
-    [Range(1, int.MaxValue, ErrorMessage = "GuestId must be a valid positive ID.")]
-    public required int GuestId { get; set; }
-
     public required DateTime CheckInDate { get; set; }
 
     public required DateTime CheckOutDate { get; set; }
@@ -33,9 +27,6 @@ public class UpdateBookingDto
 
 public class UpdateBookingStatusDto
 {
-    [Range(1, int.MaxValue, ErrorMessage = "OwnerId must be a valid positive ID.")]
-    public required int OwnerId { get; set; }
-
     [Required(AllowEmptyStrings = false, ErrorMessage = "Status is required.")]
     public required string Status { get; set; }
 }

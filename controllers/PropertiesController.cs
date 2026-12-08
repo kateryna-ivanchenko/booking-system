@@ -1,6 +1,8 @@
 using booking_system.data;
 using booking_system.dto;
+using booking_system.extensions;
 using booking_system.models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -228,23 +230,38 @@ public class PropertiesController : ControllerBase
 
     // Owner: Add new accommodation listing
     [HttpPost]
+    [Authorize(Roles = "Owner,Admin")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<PropertyResponseDto>> CreateProperty([FromBody] CreatePropertyDto dto)
     {
-        if (string.IsNullOrWhiteSpace(dto.Title) || dto.PricePerNight <= 0 || dto.MaxGuests <= 0)
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
+        if (!User.IsAdmin() && !User.IsConfirmedOwner())
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "Owner account must be confirmed by an administrator before creating listings." });
+
+        if (string.IsNullOrWhiteSpace(dto.Title) ||
+            string.IsNullOrWhiteSpace(dto.Description) ||
+            string.IsNullOrWhiteSpace(dto.Address) ||
+            dto.PricePerNight <= 0 ||
+            dto.MaxGuests <= 0 ||
+            dto.CityId <= 0)
         {
-            return BadRequest(new { message = "Title, positive price per night, and max guests are required." });
+            return BadRequest(new { message = "Title, description, address, cityId, positive pricePerNight, and positive maxGuests are required." });
         }
 
-        var owner = await _context.Users.FindAsync(dto.OwnerId);
-        if (owner == null || owner.Role != "Owner")
+        var owner = await _context.Users.FindAsync(callerId.Value);
+        if (owner == null || (!User.IsAdmin() && owner.Role != "Owner"))
         {
-            return BadRequest(new { message = "Valid property owner ID is required." });
+            return BadRequest(new { message = "Valid property owner account is required." });
         }
 
-        if (!owner.IsConfirmedOwner)
+        if (!User.IsAdmin() && !owner.IsConfirmedOwner)
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "Owner account must be confirmed by an administrator before creating listings." });
@@ -264,7 +281,7 @@ public class PropertiesController : ControllerBase
             PricePerNight = dto.PricePerNight,
             MaxGuests = dto.MaxGuests,
             CityId = dto.CityId,
-            OwnerId = dto.OwnerId,
+            OwnerId = owner.Id,
             IsApproved = false
         };
 
@@ -291,8 +308,10 @@ public class PropertiesController : ControllerBase
 
     // Owner: Edit existing accommodation details
     [HttpPut("{id}")]
+    [Authorize(Roles = "Owner,Admin")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PropertyResponseDto>> UpdateProperty(int id, [FromBody] UpdatePropertyDto dto)
@@ -300,18 +319,21 @@ public class PropertiesController : ControllerBase
         if (id <= 0)
             return BadRequest(new { message = "Property ID must be a positive integer." });
 
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
         if (string.IsNullOrWhiteSpace(dto.Title) ||
             string.IsNullOrWhiteSpace(dto.Description) ||
             string.IsNullOrWhiteSpace(dto.Address) ||
             dto.PricePerNight <= 0 ||
             dto.MaxGuests <= 0 ||
-            dto.CityId <= 0 ||
-            dto.OwnerId <= 0)
+            dto.CityId <= 0)
         {
             return BadRequest(new
             {
                 message =
-                    "Title, description, address, positive pricePerNight, positive maxGuests, cityId, and ownerId are all required."
+                    "Title, description, address, positive pricePerNight, positive maxGuests, and cityId are all required."
             });
         }
 
@@ -323,7 +345,7 @@ public class PropertiesController : ControllerBase
         if (property == null)
             return NotFound(new { message = $"Property with ID {id} was not found." });
 
-        if (property.OwnerId != dto.OwnerId)
+        if (!User.IsAdmin() && property.OwnerId != callerId.Value)
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "You can only edit your own property listings." });
 
@@ -358,13 +380,24 @@ public class PropertiesController : ControllerBase
 
     // Admin: Approve accommodation listing for publication
     [HttpPatch("{id}/approve")]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ApproveProperty(int id)
     {
         if (id <= 0)
             return BadRequest(new { message = "Property ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
+        if (!User.IsAdmin())
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "Only admins can approve property listings." });
 
         var property = await _context.Properties.FindAsync(id);
         if (property == null)
@@ -380,20 +413,26 @@ public class PropertiesController : ControllerBase
 
     // Owner / Admin: Remove accommodation listing
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Owner,Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> DeleteProperty(int id, [FromQuery] int ownerId)
+    public async Task<IActionResult> DeleteProperty(int id)
     {
-        if (id <= 0 || ownerId <= 0)
-            return BadRequest(new { message = "Property ID and ownerId must be positive integers." });
+        if (id <= 0)
+            return BadRequest(new { message = "Property ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
 
         var property = await _context.Properties.FirstOrDefaultAsync(p => p.Id == id);
         if (property == null)
             return NotFound(new { message = $"Property with ID {id} was not found." });
 
-        if (property.OwnerId != ownerId)
+        if (!User.IsAdmin() && property.OwnerId != callerId.Value)
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "You can only delete your own property listings." });
 

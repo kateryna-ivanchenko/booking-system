@@ -1,6 +1,8 @@
 using booking_system.data;
 using booking_system.dto;
+using booking_system.extensions;
 using booking_system.models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -64,11 +66,17 @@ public class BookingsController : ControllerBase
 
     // Guest: Create a new booking request
     [HttpPost]
+    [Authorize]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<BookingResponseDto>> CreateBooking([FromBody] CreateBookingDto dto)
     {
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
         var checkIn = DateTime.SpecifyKind(dto.CheckInDate.Date, DateTimeKind.Utc);
         var checkOut = DateTime.SpecifyKind(dto.CheckOutDate.Date, DateTimeKind.Utc);
 
@@ -82,10 +90,10 @@ public class BookingsController : ControllerBase
             return BadRequest(new { message = "At least 1 guest is required." });
         }
 
-        var guest = await _context.Users.FindAsync(dto.GuestId);
+        var guest = await _context.Users.FindAsync(callerId.Value);
         if (guest == null)
         {
-            return BadRequest(new { message = $"Guest with ID {dto.GuestId} was not found." });
+            return BadRequest(new { message = $"Guest with ID {callerId.Value} was not found." });
         }
 
         var property = await _context.Properties.FindAsync(dto.PropertyId);
@@ -94,7 +102,7 @@ public class BookingsController : ControllerBase
             return BadRequest(new { message = "Property does not exist or is not approved for booking." });
         }
 
-        if (property.OwnerId == dto.GuestId)
+        if (property.OwnerId == callerId.Value)
         {
             return BadRequest(new { message = "Property owners cannot book their own listings." });
         }
@@ -122,7 +130,7 @@ public class BookingsController : ControllerBase
         var booking = new Booking
         {
             PropertyId = dto.PropertyId,
-            GuestId = dto.GuestId,
+            GuestId = callerId.Value,
             CheckInDate = checkIn,
             CheckOutDate = checkOut,
             GuestsCount = dto.GuestsCount,
@@ -153,8 +161,10 @@ public class BookingsController : ControllerBase
 
     // Guest: Edit an active booking (dates or guest count)
     [HttpPut("{id}")]
+    [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -162,6 +172,10 @@ public class BookingsController : ControllerBase
     {
         if (id <= 0)
             return BadRequest(new { message = "Booking ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
 
         var booking = await _context.Bookings
             .Include(b => b.Property)
@@ -173,7 +187,7 @@ public class BookingsController : ControllerBase
             return NotFound(new { message = $"Booking with ID {id} was not found." });
         }
 
-        if (booking.GuestId != dto.GuestId)
+        if (booking.GuestId != callerId.Value)
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "You can only edit your own bookings." });
@@ -236,14 +250,24 @@ public class BookingsController : ControllerBase
 
     // Owner: Respond to booking request (Confirm, Reject, or mark Completed)
     [HttpPatch("{id}/status")]
+    [Authorize(Roles = "Owner,Admin")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RespondToBooking(int id, [FromBody] UpdateBookingStatusDto dto)
     {
         if (id <= 0)
             return BadRequest(new { message = "Booking ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
+        if (!User.IsAdmin() && !User.IsConfirmedOwner())
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "Only confirmed property owners or admins can update booking status." });
 
         var booking = await _context.Bookings
             .Include(b => b.Property)
@@ -254,7 +278,7 @@ public class BookingsController : ControllerBase
             return NotFound(new { message = $"Booking with ID {id} was not found." });
         }
 
-        if (booking.Property.OwnerId != dto.OwnerId)
+        if (!User.IsAdmin() && booking.Property.OwnerId != callerId.Value)
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "Only the property owner can respond to this booking request." });
@@ -281,14 +305,20 @@ public class BookingsController : ControllerBase
 
     // Guest: Cancel an upcoming booking
     [HttpPatch("{id}/cancel")]
+    [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> CancelBooking(int id, [FromQuery] int guestId)
+    public async Task<IActionResult> CancelBooking(int id)
     {
-        if (id <= 0 || guestId <= 0)
-            return BadRequest(new { message = "Booking ID and guestId must be positive integers." });
+        if (id <= 0)
+            return BadRequest(new { message = "Booking ID must be a positive integer." });
+
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
 
         var booking = await _context.Bookings.FindAsync(id);
         if (booking == null)
@@ -296,7 +326,7 @@ public class BookingsController : ControllerBase
             return NotFound(new { message = $"Booking with ID {id} was not found." });
         }
 
-        if (booking.GuestId != guestId)
+        if (booking.GuestId != callerId.Value)
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "You can only cancel your own bookings." });

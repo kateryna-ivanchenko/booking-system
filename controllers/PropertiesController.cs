@@ -267,6 +267,14 @@ public class PropertiesController : ControllerBase
                 new { message = "Owner account must be confirmed by an administrator before creating listings." });
         }
 
+        var normalizedAddress = dto.Address.Trim().ToLower();
+        var exists = await _context.Properties
+            .AnyAsync(p => p.Address.ToLower() == normalizedAddress);
+        if (exists)
+        {
+            return BadRequest(new { message = $"Property with address {dto.Address} already exists." });
+        }
+
         var city = await _context.Cities.FindAsync(dto.CityId);
         if (city == null)
         {
@@ -352,6 +360,15 @@ public class PropertiesController : ControllerBase
         var city = await _context.Cities.FindAsync(dto.CityId);
         if (city == null)
             return BadRequest(new { message = $"City with ID {dto.CityId} does not exist." });
+        
+        var normalizedAddress = dto.Address.Trim().ToLower();
+        var duplicate = await _context.Properties
+            .AnyAsync(p => p.Id != id &&
+                p.Address.ToLower() == normalizedAddress);
+        if (duplicate)
+        {
+            return BadRequest(new { message = $"Property with address {dto.Address} already exists." });
+        }
 
         property.Title = dto.Title.Trim();
         property.Description = dto.Description.Trim();

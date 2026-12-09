@@ -80,6 +80,11 @@ public class BookingsController : ControllerBase
         var checkIn = DateTime.SpecifyKind(dto.CheckInDate.Date, DateTimeKind.Utc);
         var checkOut = DateTime.SpecifyKind(dto.CheckOutDate.Date, DateTimeKind.Utc);
 
+        if (checkIn < DateTime.Now || checkOut < DateTime.Now)
+        {
+            return BadRequest(new { message = "Check-in and check-out date must be after the current time." });
+        }
+
         if (checkOut <= checkIn)
         {
             return BadRequest(new { message = "Check-out date must be after check-in date." });
@@ -200,6 +205,11 @@ public class BookingsController : ControllerBase
 
         var checkIn = DateTime.SpecifyKind(dto.CheckInDate.Date, DateTimeKind.Utc);
         var checkOut = DateTime.SpecifyKind(dto.CheckOutDate.Date, DateTimeKind.Utc);
+        
+        if (checkIn < DateTime.Now || checkOut < DateTime.Now)
+        {
+            return BadRequest(new { message = "Check-in and check-out date must be after the current time." });
+        }
 
         if (checkOut <= checkIn)
         {

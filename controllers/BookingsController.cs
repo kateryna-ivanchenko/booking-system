@@ -21,24 +21,65 @@ public class BookingsController : ControllerBase
 
     // View booking history (?guestId=...) or incoming requests for an owner (?ownerId=...)
     [HttpGet]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<IEnumerable<BookingResponseDto>>> GetBookings(
         [FromQuery] int? guestId,
         [FromQuery] int? ownerId,
         [FromQuery] string? status)
     {
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
         if (guestId.HasValue && guestId.Value <= 0)
             return BadRequest(new { message = "guestId must be a positive integer." });
 
         if (ownerId.HasValue && ownerId.Value <= 0)
             return BadRequest(new { message = "ownerId must be a positive integer." });
 
+        var isAdmin = User.IsAdmin();
+        var isOwner = User.IsInRole("Owner");
+
+        if (!isAdmin)
+        {
+            if (guestId.HasValue && guestId.Value != callerId.Value)
+                return StatusCode(StatusCodes.Status403Forbidden,
+                    new { message = "You can only filter bookings by your own guestId." });
+
+            if (ownerId.HasValue && (!isOwner || ownerId.Value != callerId.Value))
+                return StatusCode(StatusCodes.Status403Forbidden,
+                    new { message = "You can only filter bookings by your own ownerId." });
+        }
+
         var query = _context.Bookings.AsNoTracking().AsQueryable();
 
-        if (guestId.HasValue)
-            query = query.Where(b => b.GuestId == guestId.Value);
+        if (isAdmin)
+        {
+            if (guestId.HasValue)
+                query = query.Where(b => b.GuestId == guestId.Value);
 
-        if (ownerId.HasValue)
-            query = query.Where(b => b.Property.OwnerId == ownerId.Value);
+            if (ownerId.HasValue)
+                query = query.Where(b => b.Property.OwnerId == ownerId.Value);
+        }
+        else if (isOwner)
+        {
+            query = query.Where(b => b.GuestId == callerId.Value || b.Property.OwnerId == callerId.Value);
+
+            if (guestId.HasValue)
+                query = query.Where(b => b.GuestId == guestId.Value);
+
+            if (ownerId.HasValue)
+                query = query.Where(b => b.Property.OwnerId == ownerId.Value);
+        }
+        else
+        {
+            // Standard Guest: only bookings made as a guest
+            query = query.Where(b => b.GuestId == callerId.Value);
+        }
 
         if (!string.IsNullOrWhiteSpace(status))
             query = query.Where(b => b.Status.ToLower() == status.Trim().ToLower());
@@ -205,7 +246,7 @@ public class BookingsController : ControllerBase
 
         var checkIn = DateTime.SpecifyKind(dto.CheckInDate.Date, DateTimeKind.Utc);
         var checkOut = DateTime.SpecifyKind(dto.CheckOutDate.Date, DateTimeKind.Utc);
-        
+
         if (checkIn < DateTime.Now || checkOut < DateTime.Now)
         {
             return BadRequest(new { message = "Check-in and check-out date must be after the current time." });
@@ -295,7 +336,8 @@ public class BookingsController : ControllerBase
         }
 
         var allowedStatuses = new[] { "Confirmed", "Rejected", "Completed" };
-        var matchedStatus = allowedStatuses.FirstOrDefault(s => s.Equals(dto.Status.Trim(), StringComparison.OrdinalIgnoreCase));
+        var matchedStatus =
+            allowedStatuses.FirstOrDefault(s => s.Equals(dto.Status.Trim(), StringComparison.OrdinalIgnoreCase));
 
         if (matchedStatus == null)
         {
@@ -344,7 +386,8 @@ public class BookingsController : ControllerBase
 
         if (booking.Status == "Cancelled" || booking.Status == "Completed")
         {
-            return BadRequest(new { message = $"Booking cannot be cancelled because it is already '{booking.Status}'." });
+            return BadRequest(
+                new { message = $"Booking cannot be cancelled because it is already '{booking.Status}'." });
         }
 
         booking.Status = "Cancelled";

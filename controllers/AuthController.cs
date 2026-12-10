@@ -6,7 +6,9 @@ using System.Text;
 using System.Text.Json;
 using booking_system.data;
 using booking_system.dto;
+using booking_system.extensions;
 using booking_system.models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
@@ -70,6 +72,29 @@ public class AuthController : ControllerBase
 
         var response = await IssueTokensAsync(user);
         return Ok(response);
+    }
+
+    [HttpPost("logout")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Logout()
+    {
+        var callerId = User.GetUserId();
+        if (!callerId.HasValue)
+            return Unauthorized(new { message = "Invalid token claims." });
+
+        var user = await _context.Users.FindAsync(callerId.Value);
+        if (user == null)
+            return Unauthorized(new { message = "User not found." });
+
+        user.RefreshToken = null;
+        user.RefreshTokenExpiresAt = null;
+        user.IsRefreshTokenRevoked = true;
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new { message = "Logged out and refresh token revoked." });
     }
 
     [HttpGet("github/login")]

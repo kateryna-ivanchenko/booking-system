@@ -58,6 +58,12 @@ export interface Review {
   propertyTitle: string
 }
 
+export interface ReviewInput {
+  bookingId: number
+  rating: number
+  comment: string
+}
+
 export interface UserProfile {
   id: number
   name: string
@@ -281,6 +287,20 @@ export async function getProperty(id: number): Promise<Property> {
 export async function getReviews(propertyId?: number): Promise<Review[]> {
   const query = propertyId === undefined ? '' : `?propertyId=${propertyId}`
   return apiRequest<Review[]>(`/reviews${query}`)
+}
+
+export async function createReview(input: ReviewInput): Promise<Review> {
+  return apiRequest<Review>('/reviews', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function updateReview(id: number, input: ReviewInput): Promise<Review> {
+  return apiRequest<Review>(`/reviews/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
 }
 
 export async function getBookings(filters: { guestId?: number; ownerId?: number } = {}): Promise<Booking[]> {

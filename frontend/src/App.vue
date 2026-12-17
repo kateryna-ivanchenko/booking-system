@@ -27,6 +27,7 @@ import {
   confirmOwner,
   createCity,
   createBooking,
+  createReview,
   deleteCity,
   deleteProperty,
   deleteReview,
@@ -49,10 +50,11 @@ import {
   type Review,
   type UserProfile,
   updateCity,
+  updateReview,
 } from './api'
 
 type View = 'explore' | 'bookings' | 'host' | 'admin'
-type Dialog = 'auth' | 'booking' | 'details' | 'listing' | 'info' | null
+type Dialog = 'auth' | 'booking' | 'details' | 'listing' | 'review' | 'info' | null
 type AuthMode = 'login' | 'register'
 
 const photos = [
@@ -96,6 +98,10 @@ const session = ref<ClientSession | null>(getSession())
 const profile = ref<UserProfile | null>(null)
 const pendingBooking = ref<Property | null>(null)
 const myBookings = ref<Booking[]>([])
+const myReviews = ref<Review[]>([])
+const reviewError = ref('')
+const reviewBooking = ref<Booking | null>(null)
+const editingReview = ref<Review | null>(null)
 const ownerProperties = ref<Property[]>([])
 const ownerBookings = ref<Booking[]>([])
 const adminProperties = ref<Property[]>([])
@@ -145,6 +151,10 @@ const listingForm = reactive({
   pricePerNight: '',
   maxGuests: '2',
   cityId: '',
+})
+const reviewForm = reactive({
+  rating: '5',
+  comment: '',
 })
 
 const selectedCity = computed(() => cities.value.find((city) => String(city.id) === filters.cityId))
@@ -297,6 +307,8 @@ async function signOut(): Promise<void> {
     session.value = null
     profile.value = null
     myBookings.value = []
+    myReviews.value = []
+    reviewError.value = ''
     ownerProperties.value = []
     ownerBookings.value = []
     page.value = 'explore'
@@ -365,11 +377,73 @@ async function loadMyBookings(): Promise<void> {
   const guestId = session.value.userId
   busyAction.value = 'bookings'
   pageError.value = ''
+  reviewError.value = ''
   try {
     const bookings = await getBookings({ guestId })
     myBookings.value = bookings.filter((booking) => booking.guestId === guestId)
+    try {
+      const reviews = await getReviews()
+      const guestBookingIds = new Set(myBookings.value.map((booking) => booking.id))
+      myReviews.value = reviews.filter(
+        (review) => review.reviewerId === guestId && guestBookingIds.has(review.bookingId),
+      )
+    } catch (error) {
+      myReviews.value = []
+      reviewError.value = error instanceof Error ? error.message : 'Could not load your reviews.'
+    }
   } catch (error) {
     pageError.value = error instanceof Error ? error.message : 'Could not load your bookings.'
+  } finally {
+    busyAction.value = ''
+  }
+}
+
+function getBookingReview(booking: Booking): Review | undefined {
+  return myReviews.value.find(
+    (review) => review.bookingId === booking.id && review.reviewerId === session.value?.userId,
+  )
+}
+
+function openReviewDialog(booking: Booking): void {
+  if (booking.status !== 'Completed' || booking.guestId !== session.value?.userId) return
+  const existingReview = getBookingReview(booking)
+  reviewBooking.value = booking
+  editingReview.value = existingReview ?? null
+  reviewForm.rating = String(existingReview?.rating ?? 5)
+  reviewForm.comment = existingReview?.comment ?? ''
+  resetModalMessages()
+  dialog.value = 'review'
+}
+
+async function submitReview(): Promise<void> {
+  if (!reviewBooking.value || !session.value) return
+  if (reviewBooking.value.guestId !== session.value.userId || reviewBooking.value.status !== 'Completed') {
+    modalError.value = 'Only the guest can review a completed booking.'
+    return
+  }
+  const input = {
+    bookingId: reviewBooking.value.id,
+    rating: Number(reviewForm.rating),
+    comment: reviewForm.comment.trim(),
+  }
+  if (!input.comment || !Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5) {
+    modalError.value = 'Choose a rating and enter a comment.'
+    return
+  }
+  busyAction.value = 'review'
+  modalError.value = ''
+  try {
+    const savedReview = editingReview.value
+      ? await updateReview(editingReview.value.id, input)
+      : await createReview(input)
+    const existingIndex = myReviews.value.findIndex((review) => review.id === savedReview.id)
+    if (existingIndex < 0) myReviews.value = [...myReviews.value, savedReview]
+    else myReviews.value[existingIndex] = savedReview
+    const wasEditing = Boolean(editingReview.value)
+    closeDialog()
+    actionMessage.value = wasEditing ? 'Review updated.' : 'Review submitted.'
+  } catch (error) {
+    modalError.value = error instanceof Error ? error.message : 'Your review could not be saved.'
   } finally {
     busyAction.value = ''
   }
@@ -651,6 +725,12 @@ async function updateRequest(
 }
 
 function closeDialog(): void {
+  if (dialog.value === 'review') {
+    reviewBooking.value = null
+    editingReview.value = null
+    reviewForm.rating = '5'
+    reviewForm.comment = ''
+  }
   dialog.value = null
   modalError.value = ''
   modalSuccess.value = ''
@@ -833,6 +913,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
           <div><span class="eyebrow"><CalendarDays :size="14" /> Booking history</span><h1>My bookings</h1><p>Bookings where you are the guest.</p></div>
           <button class="button button-outline" type="button" @click="chooseView('explore')"><Compass :size="16" /> Browse properties</button>
         </div>
+        <div v-if="reviewError" class="notice notice-error" role="alert"><span>Review history unavailable: {{ reviewError }}</span><button type="button" @click="loadMyBookings">Retry</button></div>
         <div v-if="pageError" class="notice notice-error" role="alert"><span>{{ pageError }}</span><button type="button" @click="loadMyBookings">Try again</button></div>
         <div v-else-if="busyAction === 'bookings' && !myBookings.length" class="loading-line">Loading bookings…</div>
         <div v-else-if="!myBookings.length" class="empty-state lined">
@@ -841,7 +922,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
         <div v-else class="booking-list">
           <article v-for="booking in myBookings" :key="booking.id" class="booking-card">
             <img :src="photoUrl(booking.propertyId, 640)" :alt="`Interior of ${booking.propertyTitle}`" loading="lazy" />
-            <div class="booking-info"><div class="booking-heading"><h2>{{ booking.propertyTitle }}</h2><span class="status-pill" :class="`status-${booking.status.toLowerCase()}`">{{ booking.status }}</span></div><p><CalendarDays :size="14" /> {{ formattedDate(booking.checkInDate) }} — {{ formattedDate(booking.checkOutDate) }}</p><p><UsersRound :size="14" /> {{ booking.guestsCount }} {{ booking.guestsCount === 1 ? 'guest' : 'guests' }} <span class="booking-divider">·</span> {{ formattedCurrency(booking.totalPrice) }} total</p><div v-if="booking.status === 'Pending' || booking.status === 'Confirmed'" class="booking-actions"><button type="button" :disabled="busyAction === `cancel-${booking.id}`" @click="cancelMyBooking(booking)">{{ busyAction === `cancel-${booking.id}` ? 'Cancelling…' : 'Cancel booking' }}</button></div></div>
+            <div class="booking-info"><div class="booking-heading"><h2>{{ booking.propertyTitle }}</h2><span class="status-pill" :class="`status-${booking.status.toLowerCase()}`">{{ booking.status }}</span></div><p><CalendarDays :size="14" /> {{ formattedDate(booking.checkInDate) }} — {{ formattedDate(booking.checkOutDate) }}</p><p><UsersRound :size="14" /> {{ booking.guestsCount }} {{ booking.guestsCount === 1 ? 'guest' : 'guests' }} <span class="booking-divider">·</span> {{ formattedCurrency(booking.totalPrice) }} total</p><div v-if="booking.status === 'Pending' || booking.status === 'Confirmed'" class="booking-actions"><button type="button" :disabled="busyAction === `cancel-${booking.id}`" @click="cancelMyBooking(booking)">{{ busyAction === `cancel-${booking.id}` ? 'Cancelling…' : 'Cancel booking' }}</button></div><div v-if="booking.status === 'Completed'" class="booking-actions review-actions"><span v-if="getBookingReview(booking)" class="muted-small">{{ getBookingReview(booking)?.rating }}/5 review submitted</span><button type="button" @click="openReviewDialog(booking)">{{ getBookingReview(booking) ? 'Edit review' : 'Leave review' }}</button></div></div>
           </article>
         </div>
       </section>
@@ -1011,7 +1092,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
     <Teleport to="body">
       <Transition name="modal">
         <div v-if="dialog" class="modal-backdrop" @click.self="closeDialog">
-          <section class="modal-card" :class="`modal-${dialog}`" role="dialog" aria-modal="true" :aria-label="dialog === 'auth' ? (authMode === 'login' ? 'Log in' : 'Create an account') : dialog === 'booking' ? 'Request a booking' : dialog === 'details' ? 'Property details' : dialog === 'listing' ? 'Manage a property' : 'Booking information'">
+          <section class="modal-card" :class="`modal-${dialog}`" role="dialog" aria-modal="true" :aria-label="dialog === 'auth' ? (authMode === 'login' ? 'Log in' : 'Create an account') : dialog === 'booking' ? 'Request a booking' : dialog === 'details' ? 'Property details' : dialog === 'listing' ? 'Manage a property' : dialog === 'review' ? (editingReview ? 'Edit review' : 'Leave review') : 'Booking information'">
             <button class="modal-close" type="button" aria-label="Close dialog" @click="closeDialog"><X :size="19" /></button>
 
             <template v-if="dialog === 'auth'">
@@ -1077,6 +1158,22 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                 <label class="form-field"><span>Price per night (€)</span><input v-model="listingForm.pricePerNight" type="number" min="1" max="100000" step="1" required /></label>
                 <p v-if="modalError" class="form-error" role="alert">{{ modalError }}</p>
                 <button class="button button-dark form-submit" type="submit" :disabled="busyAction === 'listing' || !canManageListings"><span>{{ busyAction === 'listing' ? 'Saving property…' : editingProperty ? 'Save changes' : 'Submit for review' }}</span><ArrowRight :size="16" /></button>
+              </form>
+            </template>
+
+            <template v-else-if="dialog === 'review' && reviewBooking">
+              <div class="modal-icon"><Star :size="20" /></div>
+              <span class="eyebrow">Completed booking</span>
+              <h2>{{ editingReview ? 'Edit your review' : 'Leave a review' }}</h2>
+              <p class="modal-lead">{{ reviewBooking.propertyTitle }}</p>
+              <form class="stacked-form" @submit.prevent="submitReview">
+                <label class="form-field"><span>Rating</span><select v-model="reviewForm.rating" required><option v-for="rating in [5, 4, 3, 2, 1]" :key="rating" :value="String(rating)">{{ rating }} out of 5</option></select></label>
+                <label class="form-field"><span>Your review</span><textarea v-model="reviewForm.comment" rows="4" maxlength="2000" placeholder="Share your experience" required></textarea></label>
+                <p v-if="modalError" class="form-error" role="alert">{{ modalError }}</p>
+                <div class="review-form-actions">
+                  <button class="button button-outline" type="button" @click="closeDialog">Cancel</button>
+                  <button class="button button-dark" type="submit" :disabled="busyAction === 'review'"><span>{{ busyAction === 'review' ? 'Saving…' : editingReview ? 'Save changes' : 'Submit review' }}</span><ArrowRight v-if="busyAction !== 'review'" :size="16" /></button>
+                </div>
               </form>
             </template>
 
